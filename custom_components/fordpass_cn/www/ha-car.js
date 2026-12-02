@@ -3353,7 +3353,7 @@ var HaCarCard = class extends HTMLElement {
     if (engSt && !pureEv) {
       const engEnt = engItem ? this._itemEnt(engItem, data) : data.id("sw_engine") || data.id("remote_start") || data.id("ignition");
       const rsEnd = this._rsEndMs(data);
-      const engTxt = rsEnd ? zh ? "远程启动" : "Remote" : engItem ? String(engSt.state) : running ? zh ? "已启动" : "Running" : zh ? "已熄火" : "Off";
+      const engTxt = rsEnd ? zh ? "已点火" : "On" : engItem ? String(engSt.state) : running ? zh ? "已点火" : "Running" : zh ? "已熄火" : "Off";
       if (rsEnd) this._rsEndAt = rsEnd;
       out.push(`<div class="enp${running ? " on" : ""}"${engEnt ? ` data-more="${esc(engEnt)}"` : ""}><div class="row"><i class="ed"></i><span>${zh ? "引擎" : "ENGINE"}</span></div><b>${esc(engTxt)}</b>` + (rsEnd ? `<i class="rsleft" data-rsend="${Math.round(rsEnd)}">${this._rsLeftText(rsEnd)}</i>` : "") + `</div>`);
     }
