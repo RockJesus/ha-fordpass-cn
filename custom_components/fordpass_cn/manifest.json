@@ -6,8 +6,7 @@
   ],
   "categories": [
     "vehicles_transport.cars_evs",
-    "presence_location.trackers",
-    "energy.ev_charging"
+    "presence_location.trackers"
   ],
   "codeowners": [
     "@RockJesus"
@@ -19,5 +18,5 @@
   "issue_tracker": "https://github.com/RockJesus/ha-fordpass-cn/issues",
   "quality_scale": "bronze",
   "requirements": [],
-  "version": "7.2.6"
+  "version": "7.2.7"
 }
