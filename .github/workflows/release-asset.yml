@@ -15,7 +15,9 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Build release asset
-        run: zip -r -q fordpass_cn.zip hacs.json README.md custom_components/fordpass_cn
+        run: |
+          cd custom_components/fordpass_cn
+          zip -r -q "$GITHUB_WORKSPACE/fordpass_cn.zip" . -x "*/__pycache__/*"
 
       - name: Attach asset to release
         uses: softprops/action-gh-release@v2
