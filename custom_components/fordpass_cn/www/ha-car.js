@@ -471,10 +471,10 @@ h1 { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-s
 .status.ok { color: #85f2b8; background: rgba(111,224,168,.12); border-color: rgba(111,224,168,.32);
   box-shadow: 0 0 18px -8px rgba(111,224,168,.65), inset 0 1px 0 rgba(255,255,255,.14); }
 .status.bad { color: #ff9d8e; background: rgba(255,145,130,.11); border-color: rgba(255,145,130,.34); }
-/* v7.2.8：门锁状态 chip 里的车况快照年龄（分钟级后才显示，过期转暖色） */
-.status .sage { font-weight: 550; font-size: calc(10px * var(--ks, 1)); letter-spacing: 0;
-  margin-left: calc(1px * var(--ks, 1)); opacity: .6; }
-.status .sage.warn { color: #ffc46b; opacity: .92; }
+/* v7.2.9：快照年龄只保留在同步条一处，超过 15 分钟整条转暖色（不重复显示时间） */
+.sync.warn { color: #ffc46b; }
+.sync.warn .ic { opacity: .9; }
+.sync.warn .sdot { background: #ffc46b; }
 
 /* 锁态下面一行：定位 + 同步时间 */
 .hmeta { display: flex; align-items: center; gap: calc(8px * var(--ks, 1)); margin-top: calc(-6px * var(--ks, 1)); min-width: 0; }
@@ -3209,15 +3209,12 @@ var HaCarCard = class extends HTMLElement {
     const title = cfg.title || data.name || text(s("nickname")) || (isEn(this._hass) ? "My car" : "我的座驾");
     const plate = text(s("plate"));
     const status = offline ? { cls: "bad", label: t.offline } : lockNorm === "unlocked" ? { cls: "bad", label: t.unlocked } : lockNorm === "locked" ? { cls: "ok", label: t.locked } : { cls: "", label: t.locking };
-    // v7.2.8：门锁状态旁标出车况快照年龄——福特云只在新一轮上报后才有新值，
-    // 单纯轮询会一直显示旧快照，标出年龄避免误判成「锁状态错乱」。
-    const age = offline ? null : this._staleAge(data);
     const chips = [];
     if (chgNow) chips.push({ cls: "info", label: t.charging });
     if (running) chips.push({ cls: "warn", label: t.running });
     const blocks = [];
     const plateTxt = cfg.show_plate && plate ? cfg.privacy ? maskPlate(plate) : plate : "";
-    const head = `<div class="head"><div class="ttl">${this._logo()}<h1>${esc(title)}</h1>` + (plateTxt ? `<span class="plate">${esc(plateTxt)}</span>` : "") + `</div><span class="status ${status.cls}"><span class="dot"></span>${esc(status.label)}${age ? `<em class="sage${age.stale ? " warn" : ""}">${esc(age.txt)}</em>` : ""}</span></div>`;
+    const head = `<div class="head"><div class="ttl">${this._logo()}<h1>${esc(title)}</h1>` + (plateTxt ? `<span class="plate">${esc(plateTxt)}</span>` : "") + `</div><span class="status ${status.cls}"><span class="dot"></span>${esc(status.label)}</span></div>`;
     const hero = this._imagePair(data);
     for (const b of list) {
       if (b.on === false) continue;
@@ -3791,9 +3788,11 @@ var HaCarCard = class extends HTMLElement {
       (this._hass.locale || {}).language
     );
     const label = when ? when : syncText ? bad ? t.syncBad : t.syncOk : t.never;
+    const ag = this._staleAge(data);
+    const stale = !!(ag && ag.stale);
     const inner = `${icon("refresh")}<span class="sdot${bad ? " bad" : ""}"></span><span class="stx">${esc(label)}</span>`;
-    if (!ent) return `<span class="sync">${inner}</span>`;
-    return `<button class="sync${pending ? " spin" : ""}" data-act="btn_refresh" data-ent="${esc(ent)}"
+    if (!ent) return `<span class="sync${stale ? " warn" : ""}">${inner}</span>`;
+    return `<button class="sync${pending ? " spin" : ""}${stale ? " warn" : ""}" data-act="btn_refresh" data-ent="${esc(ent)}"
       data-dom="button" data-svc="press" data-label="${esc(t.refresh)}"
       title="${esc(t.syncTime + label)}">${inner}</button>`;
   }
@@ -6094,7 +6093,7 @@ if (!customElements.get("ha-car-editor")) {
 }
 
 // src/main.js
-var VERSION = "4.0.1";
+var VERSION = "4.0.2";
 window.customCards = window.customCards || [];
 var _hasCard = window.customCards.some((c) => c && c.type === "ha-car");
 if (!_hasCard) window.customCards.push({
