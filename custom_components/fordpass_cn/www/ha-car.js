@@ -471,6 +471,10 @@ h1 { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-s
 .status.ok { color: #85f2b8; background: rgba(111,224,168,.12); border-color: rgba(111,224,168,.32);
   box-shadow: 0 0 18px -8px rgba(111,224,168,.65), inset 0 1px 0 rgba(255,255,255,.14); }
 .status.bad { color: #ff9d8e; background: rgba(255,145,130,.11); border-color: rgba(255,145,130,.34); }
+/* v7.2.8：门锁状态 chip 里的车况快照年龄（分钟级后才显示，过期转暖色） */
+.status .sage { font-weight: 550; font-size: calc(10px * var(--ks, 1)); letter-spacing: 0;
+  margin-left: calc(1px * var(--ks, 1)); opacity: .6; }
+.status .sage.warn { color: #ffc46b; opacity: .92; }
 
 /* 锁态下面一行：定位 + 同步时间 */
 .hmeta { display: flex; align-items: center; gap: calc(8px * var(--ks, 1)); margin-top: calc(-6px * var(--ks, 1)); min-width: 0; }
@@ -2815,6 +2819,7 @@ var HaCarCard = class extends HTMLElement {
       return;
     }
     const data = resolve(this._hass, this._config);
+    this._autoRefreshStale(data);
     const sig = this._signature(data);
     if (!force && sig === this._sig) return;
     this._sig = sig;
@@ -2931,6 +2936,39 @@ var HaCarCard = class extends HTMLElement {
       }
     };
     probe.src = url;
+  }
+  // v7.2.8：车况快照年龄（5 分钟内不显示，15 分钟起视为过期、转暖色提示）
+  _staleAge(data) {
+    const dt = data && data.get ? data.get("data_time") : null;
+    const iso = dt && dt.state;
+    if (!iso) return null;
+    const then = new Date(iso).getTime();
+    if (!Number.isFinite(then)) return null;
+    const age = Math.max(0, Date.now() - then);
+    if (age < 5 * 60 * 1000) return null;
+    return { txt: relTime(iso, (this._hass.locale || {}).language), stale: age >= 15 * 60 * 1000 };
+  }
+  // v7.2.8：打开卡片时若车况快照已过期，自动补一次「手动刷新车辆状态」。
+  // 福特云只有新一轮车机上报才产生新快照，正常轮询拿到的仍是同一份旧数据；
+  // 15 分钟视为过期，同一刷新按钮 10 分钟内最多自动补一次，避免频繁唤醒车机。
+  _autoRefreshStale(data) {
+    if (this._autoRefreshDone || !this._hass || this._isPreview()) return;
+    const dt = data && data.get ? data.get("data_time") : null;
+    if (!dt || !dt.state) return; // 实体未就绪：等下一次渲染再判断
+    this._autoRefreshDone = true;
+    const then = new Date(dt.state).getTime();
+    if (!Number.isFinite(then) || Date.now() - then < 15 * 60 * 1000) return;
+    const ent = data.id("btn_refresh");
+    if (!ent) return;
+    const key = "ha-car-autorefresh:" + ent;
+    try {
+      const last = Number(window.localStorage.getItem(key) || 0);
+      if (Date.now() - last < 10 * 60 * 1000) return;
+      window.localStorage.setItem(key, String(Date.now()));
+    } catch (e) {
+      /* localStorage 不可用（隐私模式等）时仍按 15 分钟阈值补一次 */
+    }
+    Promise.resolve(this._hass.callService("button", "press", { entity_id: ent })).catch(() => {});
   }
   _paint(data) {
     const cfg = this._config;
@@ -3171,12 +3209,15 @@ var HaCarCard = class extends HTMLElement {
     const title = cfg.title || data.name || text(s("nickname")) || (isEn(this._hass) ? "My car" : "我的座驾");
     const plate = text(s("plate"));
     const status = offline ? { cls: "bad", label: t.offline } : lockNorm === "unlocked" ? { cls: "bad", label: t.unlocked } : lockNorm === "locked" ? { cls: "ok", label: t.locked } : { cls: "", label: t.locking };
+    // v7.2.8：门锁状态旁标出车况快照年龄——福特云只在新一轮上报后才有新值，
+    // 单纯轮询会一直显示旧快照，标出年龄避免误判成「锁状态错乱」。
+    const age = offline ? null : this._staleAge(data);
     const chips = [];
     if (chgNow) chips.push({ cls: "info", label: t.charging });
     if (running) chips.push({ cls: "warn", label: t.running });
     const blocks = [];
     const plateTxt = cfg.show_plate && plate ? cfg.privacy ? maskPlate(plate) : plate : "";
-    const head = `<div class="head"><div class="ttl">${this._logo()}<h1>${esc(title)}</h1>` + (plateTxt ? `<span class="plate">${esc(plateTxt)}</span>` : "") + `</div><span class="status ${status.cls}"><span class="dot"></span>${esc(status.label)}</span></div>`;
+    const head = `<div class="head"><div class="ttl">${this._logo()}<h1>${esc(title)}</h1>` + (plateTxt ? `<span class="plate">${esc(plateTxt)}</span>` : "") + `</div><span class="status ${status.cls}"><span class="dot"></span>${esc(status.label)}${age ? `<em class="sage${age.stale ? " warn" : ""}">${esc(age.txt)}</em>` : ""}</span></div>`;
     const hero = this._imagePair(data);
     for (const b of list) {
       if (b.on === false) continue;
@@ -6053,7 +6094,7 @@ if (!customElements.get("ha-car-editor")) {
 }
 
 // src/main.js
-var VERSION = "4.0.0";
+var VERSION = "4.0.1";
 window.customCards = window.customCards || [];
 var _hasCard = window.customCards.some((c) => c && c.type === "ha-car");
 if (!_hasCard) window.customCards.push({
