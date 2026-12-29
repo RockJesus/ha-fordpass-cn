@@ -33,6 +33,17 @@ _VALUES: dict[str, str] = {}
 # 林肯覆盖值（可选附加包提供，优先级高于主包同名键）
 _LINCOLN: dict[str, str] = {}
 
+# v7.3.0: 附加包里的品牌密钥别名 → 主包主键名。
+# 主包的 SECRET_KEY / PAYLOAD_KEY / APPLICATION_ID 是福特身份的值；林肯品牌
+# 的业务接口必须用林肯身份签名（实测：签名身份与加密数据不同品牌时，
+# 车辆列表返回 200 但列表为空）。附加包补齐时只写别名键，snapshot 时映射到主键名，
+# 请求侧与签名实现都不用改；缺别名键时自动沿用主包默认值（不抛错）。
+_LINCOLN_ALIASES: dict[str, str] = {
+    "LINCOLN_SECRET_KEY": "SECRET_KEY",
+    "LINCOLN_PAYLOAD_KEY": "PAYLOAD_KEY",
+    "LINCOLN_APPLICATION_ID": "APPLICATION_ID",
+}
+
 # v7.1.8: 覆盖值所属数据目录。多条目并存时两个品牌各自 setup 都会调用
 # load_*，此前每次 load_from 成功都清空覆盖值，后 setup 的条目会把先前
 # 条目用到的覆盖值清掉（同一 HA 下福特/林肯互相干扰）。改为只在数据目录
@@ -110,8 +121,37 @@ def snapshot(brand: str | None = None) -> dict[str, str]:
     品牌已生效的请求参数。
     """
     if brand == _LINCOLN_BRAND:
-        return {**_VALUES, **_LINCOLN}
+        merged = {**_VALUES, **_LINCOLN}
+        # v7.3.0: 品牌密钥别名映射——只有附加包真的提供了该键才覆盖，
+        # 空值/缺失一律保留主包默认值（福特用户与"附加包未补齐"同一路径）。
+        for alias, main_key in _LINCOLN_ALIASES.items():
+            val = merged.get(alias)
+            if val:
+                merged[main_key] = val
+        return merged
     return dict(_VALUES)
+
+
+def sign_key_source(brand: str | None = None) -> str:
+    """签名密钥来源（诊断用）：``lincoln_pack`` / ``default``。
+
+    v7.3.0：只报告"附加包是否提供了品牌签名密钥"，**不输出密钥值**。
+    """
+    if brand != _LINCOLN_BRAND:
+        return "default"
+    return "lincoln_pack" if _LINCOLN.get("LINCOLN_SECRET_KEY") else "default"
+
+
+def payload_key_source(brand: str | None = None) -> str:
+    """载荷密钥（secretKey2 日轮换的种子）来源，语义同 :func:`sign_key_source`。"""
+    if brand != _LINCOLN_BRAND:
+        return "default"
+    return "lincoln_pack" if _LINCOLN.get("LINCOLN_PAYLOAD_KEY") else "default"
+
+
+def brand_key_names() -> tuple[str, ...]:
+    """附加包实际提供了哪些品牌密钥别名（只报键名，不报值）。"""
+    return tuple(sorted(k for k in _LINCOLN_ALIASES if _LINCOLN.get(k)))
 
 
 def get(name: str) -> str | None:

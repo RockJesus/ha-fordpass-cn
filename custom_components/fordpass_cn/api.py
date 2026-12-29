@@ -589,6 +589,16 @@ class FordPassApi:
             self._client_type = self._c("CLIENT_TYPE") or _profile.get("client_type")
             self._app_version = self._c("APP_VERSION") or _profile.get("app_version")
         self._touch_point = _profile["touch_point"]
+        # v7.3.0: 请求身份留痕——issue #2「App 里有车、集成报无车」只能靠日志
+        # 判断本次请求用的到底是哪套签名密钥/加密数据。只打印来源，不打印
+        # 密钥值；一行覆盖"品牌、签名密钥、载荷密钥、加密数据"四个维度。
+        self._log.debug(
+            "FordPass 请求身份：品牌=%s 签名密钥=%s 载荷密钥=%s 加密数据=%s",
+            brand,
+            app_constants.sign_key_source(brand),
+            app_constants.payload_key_source(brand),
+            "lincoln_pack" if self._crypto_key_file() else "default",
+        )
         self._access_token: str | None = None
         self._refresh_token: str | None = None
         self._lbs_token: str | None = None

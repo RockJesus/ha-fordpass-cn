@@ -281,6 +281,33 @@ class FordPassConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             data_schema=vol.Schema({}),
         )
 
+    async def _async_prepare_brand_data(self) -> None:
+        """v7.3.0: 探测前补齐本品牌的运行时数据。
+
+        此前附加包只在已配置条目的 setup 里下载，添加/重配流程的探测请求
+        用的一直是主包默认值（加密数据也回落成福特），日志里只有「固定值已
+        加载（13 项）」，看不出林肯数据到底在不在。这里在探测前补一次，
+        失败不阻断流程——沿用默认值，与 setup 的降级语义一致。
+        """
+        if self._brand != BRAND_LINCOLN:
+            return
+        try:
+            ok, note = await crypto_data.async_ensure_crypto_data(self.hass)
+            if not ok:
+                _LOGGER.debug("FordPass 添加流程：主数据包未就绪，林肯附加包跳过（%s）", note)
+                return
+            pack_ok, pack_note = await crypto_data.async_ensure_lincoln_pack(self.hass)
+            _LOGGER.debug(
+                "FordPass 添加流程：林肯附加包 %s（%s）签名密钥=%s 载荷密钥=%s 品牌密钥=%s",
+                pack_ok,
+                pack_note,
+                app_constants.sign_key_source(self._brand),
+                app_constants.payload_key_source(self._brand),
+                ",".join(app_constants.brand_key_names()) or "无",
+            )
+        except Exception as err:  # noqa: BLE001 - 数据补齐失败不阻断添加流程
+            _LOGGER.warning("FordPass 添加流程：林肯数据补齐失败，沿用默认值：%s", err)
+
     async def _async_resolve_brand(self, tokens: dict) -> tuple[str | None, bool]:
         """判定账号实际属于哪个品牌（v6.7.0，见 brand_probe）。
 
@@ -291,6 +318,8 @@ class FordPassConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         session = async_get_clientsession(self.hass)
         access = tokens.get("access_token")
         refresh = tokens.get("refresh_token")
+        # v7.3.0: 先补数据再探测——否则探测用的加密数据/常量可能全是福特默认值。
+        await self._async_prepare_brand_data()
 
         def _factory(brand: str) -> FordPassApi:
             api = FordPassApi(session, _LOGGER, brand=brand)

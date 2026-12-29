@@ -9,7 +9,8 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
-from . import capability
+from . import app_constants, capability
+from .const import BRAND_FORD, CONF_BRAND
 
 # 脱敏字段：任何含这些 key（或子串命中）的配置/选项值在诊断输出中被替换为 ***
 TO_REDACT = {
@@ -56,6 +57,16 @@ async def async_get_config_entry_diagnostics(
         else:
             source = "user_supplied"
         payload["crypto_data"] = {"source": source, "ready": wbsk.data_ready()}
+        # v7.3.0: 请求身份分流（issue #2「App 有车、集成报无车」）。
+        # 只报"密钥来自哪套数据"，不输出任何密钥值。
+        _brand = entry.data.get(CONF_BRAND, BRAND_FORD)
+        payload["brand_key_routing"] = {
+            "brand": _brand,
+            "sign_key_source": app_constants.sign_key_source(_brand),
+            "payload_key_source": app_constants.payload_key_source(_brand),
+            "crypto_data_source": "lincoln_pack" if wbsk.lincoln_key_file() else "default",
+            "pack_key_names": list(app_constants.brand_key_names()),
+        }
     except Exception as exc:  # noqa: BLE001 - 诊断接口绝不让异常打断
         payload["crypto_data"] = {"error": str(exc)}
     try:
