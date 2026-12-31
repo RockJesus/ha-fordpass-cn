@@ -127,7 +127,8 @@ def test_lincoln_snapshot_keeps_default_without_keys(data_dir):
     linc = app_constants.snapshot(BRAND_LINCOLN)
     assert linc["SECRET_KEY"] == MAIN_SK
     assert linc["PAYLOAD_KEY"] == MAIN_PK
-    assert linc["LINCOLN_APP_VERSION"] == "5.8.0"
+    # v7.3.1: 低于 6.8.0 的附加包版本号会被抬到实测公共版本，见 v731 测试组
+    assert linc["LINCOLN_APP_VERSION"] == "6.8.0"
     assert app_constants.sign_key_source(BRAND_LINCOLN) == "default"
     assert app_constants.payload_key_source(BRAND_LINCOLN) == "default"
     assert app_constants.brand_key_names() == ()

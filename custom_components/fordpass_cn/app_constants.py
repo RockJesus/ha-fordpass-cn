@@ -44,6 +44,21 @@ _LINCOLN_ALIASES: dict[str, str] = {
     "LINCOLN_APPLICATION_ID": "APPLICATION_ID",
 }
 
+# v7.3.1: 林肯之道 App 6.8.0 实测的公共应用标识（issue #2 反馈，2026-12-30）。
+# 这三个值属于 App 公共标识（不含账号/车辆/令牌），实抓任一业务请求头即可
+# 复现：application-id=D14B573E-…、clienttype=LW、appversion=6.8.0。
+# 数据包旧值会让业务接口报 401/600（vehicle-status 实测：同一 token 只换
+# application-id 即从 401 变 200），因此缺失或命中旧值时一律改用公共值。
+APPLICATION_ID_CANONICAL = "D14B573E-4C11-404B-89AD-DC1EF8C34C28"
+CLIENT_TYPE_CANONICAL = "LW"
+APP_VERSION_CANONICAL = "6.8.0"
+# 已知失效的应用标识：数据包里的林肯旧值 + 福特值（两者对林肯业务接口均 401）
+_STALE_APPLICATION_IDS = frozenset({
+    "5EE5E683-1B71-4D6B-BAA8-F344D6672796",
+    "46409D04-BD1B-40C6-9D51-13A52666E9F9",
+})
+_APP_VERSION_FLOOR = (6, 8, 0)
+
 # v7.1.8: 覆盖值所属数据目录。多条目并存时两个品牌各自 setup 都会调用
 # load_*，此前每次 load_from 成功都清空覆盖值，后 setup 的条目会把先前
 # 条目用到的覆盖值清掉（同一 HA 下福特/林肯互相干扰）。改为只在数据目录
@@ -128,8 +143,41 @@ def snapshot(brand: str | None = None) -> dict[str, str]:
             val = merged.get(alias)
             if val:
                 merged[main_key] = val
+        # v7.3.1: 应用标识校准——数据包旧值/福特值会让林肯业务接口 401，
+        # 缺失或命中旧值时改用实测公共值（含 clienttype/appversion）。
+        app_id = (merged.get("APPLICATION_ID") or "").strip()
+        if not app_id or app_id.upper() in _STALE_APPLICATION_IDS:
+            merged["APPLICATION_ID"] = APPLICATION_ID_CANONICAL
+        if not merged.get("LINCOLN_CLIENT_TYPE"):
+            merged["LINCOLN_CLIENT_TYPE"] = CLIENT_TYPE_CANONICAL
+        if _version_tuple(merged.get("LINCOLN_APP_VERSION")) < _APP_VERSION_FLOOR:
+            merged["LINCOLN_APP_VERSION"] = APP_VERSION_CANONICAL
         return merged
     return dict(_VALUES)
+
+
+def _version_tuple(value: str | None) -> tuple[int, ...]:
+    """``6.8.0`` → ``(6, 8, 0)``；非法/缺失返回 ``(0,)``（视作低于下限）。"""
+    parts: list[int] = []
+    for chunk in str(value or "").split("."):
+        chunk = chunk.strip()
+        if not chunk.isdigit():
+            return (0,)
+        parts.append(int(chunk))
+    return tuple(parts) or (0,)
+
+
+def application_id_source(brand: str | None = None) -> str:
+    """应用标识来源（诊断用）：``lincoln_pack`` / ``canonical`` / ``default``。
+
+    只报来源，不涉及密钥。
+    """
+    if brand != _LINCOLN_BRAND:
+        return "default"
+    pack_id = (_LINCOLN.get("LINCOLN_APPLICATION_ID") or "").strip()
+    if pack_id and pack_id.upper() not in _STALE_APPLICATION_IDS:
+        return "lincoln_pack"
+    return "canonical"
 
 
 def sign_key_source(brand: str | None = None) -> str:

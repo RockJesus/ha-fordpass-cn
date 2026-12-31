@@ -577,6 +577,9 @@ class FordPassApi:
         # v7.1.8: 按品牌取一份固定值快照——多条目并存时各 entry 的 api
         # 只读自己的快照，另一品牌随后的加载/覆盖不会改写本方请求参数。
         self._const = app_constants.snapshot(brand)
+        # v7.3.1: 福特身份快照——林肯条目下仍需"只认福特身份"的接口
+        # （登录/换令牌一族）用它取签名密钥，见 _sign_keys()。
+        self._const_ford = app_constants.snapshot(BRAND_FORD)
         self._brand = brand
         self._brand_code = _profile["brand_code"]
         self._app_key = _profile["app_key"]
@@ -593,11 +596,15 @@ class FordPassApi:
         # 判断本次请求用的到底是哪套签名密钥/加密数据。只打印来源，不打印
         # 密钥值；一行覆盖"品牌、签名密钥、载荷密钥、加密数据"四个维度。
         self._log.debug(
-            "FordPass 请求身份：品牌=%s 签名密钥=%s 载荷密钥=%s 加密数据=%s",
+            "FordPass 请求身份：品牌=%s 签名密钥=%s 载荷密钥=%s 加密数据=%s"
+            " 应用标识=%s clienttype=%s appversion=%s",
             brand,
             app_constants.sign_key_source(brand),
             app_constants.payload_key_source(brand),
             "lincoln_pack" if self._crypto_key_file() else "default",
+            app_constants.application_id_source(brand),
+            self._client_type,
+            self._app_version,
         )
         self._access_token: str | None = None
         self._refresh_token: str | None = None
@@ -688,6 +695,32 @@ class FordPassApi:
         if const is None:
             return app_constants.get(key)
         return const.get(key)
+
+    # v7.3.1: 只认福特身份的接口族——登录/换令牌/撤令牌/验证码。路径前缀
+    # 落在这些族里的请求，即使条目是林肯品牌也必须用福特签名密钥（issue #2
+    # 实测：这些接口用林肯身份签名会 500 100500）。
+    _AUTH_FAMILY_PREFIXES: tuple[str, ...] = (
+        "/api/cnxapi-user-validation/",
+        "/api/cnxapi-token-exchange/",
+        "/api/cnxapi-token/",
+    )
+
+    def _sign_keys(self, path: str) -> tuple[str | None, str | None]:
+        """按接口归属返回 (签名密钥, 载荷密钥)——v7.3.1 路径级身份分流。
+
+        - 福特品牌：恒用福特快照（与旧版逐字节一致）；
+        - 林肯品牌：``third-party-token`` 与全部业务接口走林肯身份；
+          其余 token-exchange / token / user-validation 族仍走福特身份。
+          分流是显式取值，不改任何全局状态。
+        """
+        if getattr(self, "_brand", None) != BRAND_LINCOLN:
+            return self._c("SECRET_KEY"), self._c("PAYLOAD_KEY")
+        if path.startswith(PATH_THIRD_PARTY_TOKEN):
+            return self._c("SECRET_KEY"), self._c("PAYLOAD_KEY")
+        if path.startswith(self._AUTH_FAMILY_PREFIXES):
+            ford = getattr(self, "_const_ford", None) or {}
+            return ford.get("SECRET_KEY"), ford.get("PAYLOAD_KEY")
+        return self._c("SECRET_KEY"), self._c("PAYLOAD_KEY")
 
     def _headers(self, extra: dict[str, str] | None = None) -> dict[str, str]:
         headers = {
@@ -801,6 +834,7 @@ class FordPassApi:
         _clock_retried: bool = False,
     ) -> Any:
         url = base + path
+        sign_key, payload_key = self._sign_keys(path)
         if body is not None:
             signed: dict[str, Any] = dict(body)
             if not raw_body:
@@ -810,8 +844,8 @@ class FordPassApi:
                 signed["timestamp"] = self._signed_ts_ms()
                 signed["sign"] = compute_sign(
                     signed,
-                    self._c("SECRET_KEY"),
-                    self._c("PAYLOAD_KEY"),
+                    sign_key,
+                    payload_key,
                 )
             kwargs: dict[str, Any] = {"json": signed}
         else:
@@ -819,8 +853,8 @@ class FordPassApi:
             params["timestamp"] = self._signed_ts_ms()
             params["sign"] = compute_sign(
                 params,
-                self._c("SECRET_KEY"),
-                self._c("PAYLOAD_KEY"),
+                sign_key,
+                payload_key,
             )
             kwargs = {"params": params}
         # v5.2.4: 请求体日志只记录字段名不记录值——encryptedRefreshToken/
@@ -3705,10 +3739,13 @@ class FordPassApi:
             "encryptedVin": enc_vin,
             "xjw": xjw,
         }
+        # v7.3.1: third-party-token 属林肯身份（issue #2 实测：sign 用林肯
+        # 密钥 MATCH、用福特密钥 DIFF；queryLocation 依赖它）
+        lbs_sign_key, lbs_payload_key = self._sign_keys(PATH_THIRD_PARTY_TOKEN)
         params["sign"] = compute_sign(
             params,
-            self._c("SECRET_KEY"),
-            self._c("PAYLOAD_KEY"),
+            lbs_sign_key,
+            lbs_payload_key,
         )
         async with self._session.get(
             BASE_URL + PATH_THIRD_PARTY_TOKEN, headers=self._headers(), params=params,

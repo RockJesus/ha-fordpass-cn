@@ -10,7 +10,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
 from . import app_constants, capability
-from .const import BRAND_FORD, CONF_BRAND
+from .const import BRAND_FORD, BRAND_LINCOLN, CONF_BRAND
 
 # 脱敏字段：任何含这些 key（或子串命中）的配置/选项值在诊断输出中被替换为 ***
 TO_REDACT = {
@@ -60,12 +60,23 @@ async def async_get_config_entry_diagnostics(
         # v7.3.0: 请求身份分流（issue #2「App 有车、集成报无车」）。
         # 只报"密钥来自哪套数据"，不输出任何密钥值。
         _brand = entry.data.get(CONF_BRAND, BRAND_FORD)
+        _snap = app_constants.snapshot(_brand)
         payload["brand_key_routing"] = {
             "brand": _brand,
             "sign_key_source": app_constants.sign_key_source(_brand),
             "payload_key_source": app_constants.payload_key_source(_brand),
             "crypto_data_source": "lincoln_pack" if wbsk.lincoln_key_file() else "default",
             "pack_key_names": list(app_constants.brand_key_names()),
+            # v7.3.1: 实际生效的应用标识/客户端指纹（公共常量，不含密钥）
+            "application_id": _snap.get("APPLICATION_ID"),
+            "application_id_source": app_constants.application_id_source(_brand),
+            "client_type": _snap.get("LINCOLN_CLIENT_TYPE")
+            if _brand == BRAND_LINCOLN
+            else _snap.get("CLIENT_TYPE"),
+            "app_version": _snap.get("LINCOLN_APP_VERSION")
+            if _brand == BRAND_LINCOLN
+            else _snap.get("APP_VERSION"),
+            "auth_family_signing": "ford" if _brand == BRAND_LINCOLN else "brand",
         }
     except Exception as exc:  # noqa: BLE001 - 诊断接口绝不让异常打断
         payload["crypto_data"] = {"error": str(exc)}
