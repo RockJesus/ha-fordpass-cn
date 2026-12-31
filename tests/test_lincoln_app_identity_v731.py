@@ -182,10 +182,11 @@ def test_ford_brand_sign_keys_unchanged(data_dir):
 
 
 # ----------------------------------------------------------------------
-# 6) 没有林肯密钥时业务接口回落福特密钥（不抛错）
+# 6) 没有林肯密钥时业务接口用内置实测密钥（v7.3.2 起，不再回落福特密钥）
 # ----------------------------------------------------------------------
 def test_missing_lincoln_key_falls_back(data_dir):
     _load_main(data_dir)
     _load_pack(data_dir, {})
     inst = _api(BRAND_LINCOLN)
-    assert inst._sign_keys("/api/cnxapi-vds/v5/vehicles/list") == (MAIN_SK, MAIN_PK)
+    assert inst._sign_keys("/api/cnxapi-vds/v5/vehicles/list") == (
+        app_constants.LINCOLN_SECRET_KEY_BUILTIN, MAIN_PK)

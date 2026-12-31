@@ -125,22 +125,24 @@ def test_lincoln_snapshot_keeps_default_without_keys(data_dir):
     _load_main(data_dir)
     _load_pack(data_dir, {"LINCOLN_APP_VERSION": "5.8.0"})
     linc = app_constants.snapshot(BRAND_LINCOLN)
-    assert linc["SECRET_KEY"] == MAIN_SK
+    # v7.3.2: 附加包没给签名密钥时用内置实测密钥，不再回落福特密钥
+    assert linc["SECRET_KEY"] == app_constants.LINCOLN_SECRET_KEY_BUILTIN
+    # 载荷密钥两品牌共用，缺失时沿用主包值即可
     assert linc["PAYLOAD_KEY"] == MAIN_PK
     # v7.3.1: 低于 6.8.0 的附加包版本号会被抬到实测公共版本，见 v731 测试组
     assert linc["LINCOLN_APP_VERSION"] == "6.8.0"
-    assert app_constants.sign_key_source(BRAND_LINCOLN) == "default"
+    assert app_constants.sign_key_source(BRAND_LINCOLN) == "builtin"
     assert app_constants.payload_key_source(BRAND_LINCOLN) == "default"
     assert app_constants.brand_key_names() == ()
 
 
 def test_blank_alias_value_ignored(data_dir):
-    """空字符串别名视为"没提供"，不得把主键置空（否则签名参数丢值）。"""
+    """空字符串别名视为"没提供"，改用内置密钥（不得置空，也不回落福特值）。"""
     _load_main(data_dir)
     _load_pack(data_dir, {"LINCOLN_SECRET_KEY": ""})
     linc = app_constants.snapshot(BRAND_LINCOLN)
-    assert linc["SECRET_KEY"] == MAIN_SK
-    assert app_constants.sign_key_source(BRAND_LINCOLN) == "default"
+    assert linc["SECRET_KEY"] == app_constants.LINCOLN_SECRET_KEY_BUILTIN
+    assert app_constants.sign_key_source(BRAND_LINCOLN) == "builtin"
 
 
 # ----------------------------------------------------------------------
@@ -172,7 +174,7 @@ def test_sources_never_expose_secret_values(data_dir):
     _load_pack(data_dir, {"LINCOLN_SECRET_KEY": LINCOLN_SK})
     for brand in (BRAND_FORD, BRAND_LINCOLN):
         src = app_constants.sign_key_source(brand)
-        assert src in ("default", "lincoln_pack")
+        assert src in ("default", "lincoln_pack", "builtin")
         assert LINCOLN_SK not in src and MAIN_SK not in src
     names = app_constants.brand_key_names()
     assert all(n.startswith("LINCOLN_") for n in names)

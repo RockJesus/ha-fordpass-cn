@@ -59,6 +59,17 @@ _STALE_APPLICATION_IDS = frozenset({
 })
 _APP_VERSION_FLOOR = (6, 8, 0)
 
+# v7.3.2: 林肯签名密钥内置兜底（2026-12-31 在线验签实测确认）。
+# 来源：林肯之道 APK 的 Dart 字符串表（lib/arm64-v8a/libapp.so），与福特
+# as24#02_ 同属 App 端固定值，不含账号/车辆/令牌；载荷密钥两品牌共用
+# （B_sd*ow7 在两个 APK 字符串表里都存在，secretKey2 派生用它）。
+# 判定方式：无 auth-token 的登录族端点先验签再解密——用本值与林肯身份
+# 签名可通过验签（返回解码失败 100500 而不是签名错误 100400），
+# 其余候选（含福特密钥）全部报签名错误。
+# 附加包若给出 LINCOLN_SECRET_KEY 仍以附加包为准；缺失时用本值，
+# 不再回落福特密钥（回落会让林肯业务接口 401/600、车辆列表空）。
+LINCOLN_SECRET_KEY_BUILTIN = "_223#!0Y"
+
 # v7.1.8: 覆盖值所属数据目录。多条目并存时两个品牌各自 setup 都会调用
 # load_*，此前每次 load_from 成功都清空覆盖值，后 setup 的条目会把先前
 # 条目用到的覆盖值清掉（同一 HA 下福特/林肯互相干扰）。改为只在数据目录
@@ -143,6 +154,14 @@ def snapshot(brand: str | None = None) -> dict[str, str]:
             val = merged.get(alias)
             if val:
                 merged[main_key] = val
+        # v7.3.2: 林肯签名密钥兜底——附加包没给（或给了空值）时用内置实测值，
+        # 不能回落福特的 SECRET_KEY（那是"林肯身份缺数据时的旧行为"，会让
+        # 车辆列表 200 空、业务接口 401/600）。载荷密钥两品牌共用，无需覆盖。
+        if not (merged.get("LINCOLN_SECRET_KEY") or "").strip() and not (
+            _LINCOLN.get("SECRET_KEY") or ""
+        ).strip():
+            merged["LINCOLN_SECRET_KEY"] = LINCOLN_SECRET_KEY_BUILTIN
+            merged["SECRET_KEY"] = LINCOLN_SECRET_KEY_BUILTIN
         # v7.3.1: 应用标识校准——数据包旧值/福特值会让林肯业务接口 401，
         # 缺失或命中旧值时改用实测公共值（含 clienttype/appversion）。
         app_id = (merged.get("APPLICATION_ID") or "").strip()
@@ -181,13 +200,19 @@ def application_id_source(brand: str | None = None) -> str:
 
 
 def sign_key_source(brand: str | None = None) -> str:
-    """签名密钥来源（诊断用）：``lincoln_pack`` / ``default``。
+    """签名密钥来源（诊断用）：``lincoln_pack`` / ``builtin`` / ``default``。
 
     v7.3.0：只报告"附加包是否提供了品牌签名密钥"，**不输出密钥值**。
+    v7.3.2：附加包缺失时改报 ``builtin``——此时用的是内置实测密钥，
+    不再回落福特密钥。
     """
     if brand != _LINCOLN_BRAND:
         return "default"
-    return "lincoln_pack" if _LINCOLN.get("LINCOLN_SECRET_KEY") else "default"
+    if (_LINCOLN.get("LINCOLN_SECRET_KEY") or "").strip() or (
+        _LINCOLN.get("SECRET_KEY") or ""
+    ).strip():
+        return "lincoln_pack"
+    return "builtin"
 
 
 def payload_key_source(brand: str | None = None) -> str:
